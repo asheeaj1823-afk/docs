@@ -79,6 +79,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .stamps{display:flex;gap:10px;margin-top:6px}
 .stamp{flex:1;min-height:64px;border-radius:12px;border:1px dashed var(--muted3);display:flex;flex-direction:column;justify-content:center;padding:10px 12px;text-align:left}
 .stamp.on{border:1.5px solid var(--accent);background:var(--sel)}
+.stamp:disabled{opacity:.5;cursor:not-allowed}
+.adj{flex:1;display:flex;flex-direction:column;gap:2px}
+.adj .field{margin-top:0;padding:8px 10px;border-radius:10px}
 .pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .pill{height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);font-weight:500;color:var(--fg2);font-size:14px}
 .pill[aria-pressed="true"]{border-color:var(--accent);background:var(--sel);color:var(--white)}
@@ -255,7 +258,7 @@ let me={id:null,name:''};
 const names={};               // user id -> display name, resolved at render and never stored
 let demo=false, loaded=false;
 let view='tech';
-let tech={screen:'list',id:null,draft:null,tab:'todo',showCall:false,uploading:0,limit:25,q:''};
+let tech={screen:'list',id:null,draft:null,base:'',leave:false,tab:'todo',showCall:false,uploading:0,limit:25,q:''};
 let office={id:null,note:'',keep:false,drafting:false,edit:null,confirm:null};
 let dash={q:'',status:'all',sort:'scheduled',dir:'desc',showForm:false,form:{},limit:50};
 let parts={}, stock={};
@@ -275,6 +278,8 @@ const dm=iso=>{ if(!iso) return ''; const d=dxb(iso); return d.getUTCDate()+' '+
 const dmhm=iso=>iso?dm(iso)+' · '+hm(iso):'';
 const dayLong=iso=>{ if(!iso) return 'Date not set'; const d=dxb(iso); return DAY[d.getUTCDay()]+' '+d.getUTCDate()+' '+MON[d.getUTCMonth()]+' · '+hm(iso); };
 const dayKey=iso=>dxb(iso).toISOString().slice(0,10);
+const fromDxb=(day,time)=>new Date(day+'T'+time+':00+04:00');   // a date and HH:MM typed as Dubai time
+const csvTime=iso=>iso?dayKey(iso)+' '+hm(iso):'';
 const dur=min=>{ if(min==null||isNaN(min)) return '—'; const h=Math.floor(min/60), m=Math.round(min%60); return h>=48?Math.round(h/24)+'d':h?h+'h '+pad(m)+'m':m+'m'; };
 const clone=o=>JSON.parse(JSON.stringify(o));
 const safeUrl=u=>typeof u==='string'&&/^(\/|https:)/.test(u)?u:'';
@@ -423,13 +428,16 @@ function thumbsHtml(items,removable){
 }
 function techVisit(){
   const d=tech.draft;
-  const stamp=(key,label)=>`<button class="stamp${d[key]?' on':''}" data-stamp="${key}"><span style="font-weight:${d[key]?600:500};color:${d[key]?'var(--white)':'var(--fg)'}">${label}${d[key]?' '+hm(d[key]):''}</span><span class="sub" style="${d[key]?'color:var(--fg2)':''}">${d[key]?'Stamped · tap to clear':'Tap to stamp'}</span></button>`;
+  const blocked=k=>k==='finished'&&!d.arrived;
+  const stamp=(key,label)=>`<button class="stamp${d[key]?' on':''}" data-stamp="${key}" ${blocked(key)?'disabled':''}><span style="font-weight:${d[key]?600:500};color:${d[key]?'var(--white)':'var(--fg)'}">${label}${d[key]?' '+hm(d[key]):''}</span><span class="sub" style="${d[key]?'color:var(--fg2)':''}">${d[key]?'Stamped · tap to clear':blocked(key)?'Stamp arrival first':'Tap to stamp'}</span></button>`;
+  const adj=(key,label)=>d[key]?`<label class="sub adj">${label}<input class="field" type="time" data-time="${key}" value="${hm(d[key])}" aria-label="Adjust ${label.toLowerCase()} time"></label>`:'<span class="adj"></span>';
+  const badTimes=d.arrived&&d.finished&&new Date(d.finished)<new Date(d.arrived);
   const ev=evItems(d);
   return `<div class="phone">
     <div class="bar"><button class="icon" data-nav="hub" aria-label="Back without saving">${backSvg}</button><span class="t">Complete visit</span><span class="icon txt">#${esc(d.id)}</span></div>
     <div class="scroll" style="gap:18px;padding-top:8px">
       <div><label class="lbl" for="f-tech">Technicians who attended</label><input id="f-tech" class="field" value="${esc(d.technician)}" placeholder="e.g. Shamsidine, Basheer" autocomplete="off"></div>
-      <div><span class="lbl">Visit times</span><div class="stamps">${stamp('arrived','Arrived')}${stamp('finished','Finished')}</div>${d.arrived&&d.finished?`<div class="sub" style="margin-top:6px">On site ${dur(onsite(d))}</div>`:''}</div>
+      <div><span class="lbl">Visit times</span><div class="stamps">${stamp('arrived','Arrived')}${stamp('finished','Finished')}</div>${d.arrived?`<div class="stamps">${adj('arrived','Arrived')}${adj('finished','Finished')}</div><div class="sub" style="margin-top:4px">Forgot to stamp on time? Correct it here (Dubai time).</div>`:''}${badTimes?'<div class="err" style="margin-top:6px">Finished time is before arrival. Correct one of the times.</div>':d.arrived&&d.finished?`<div class="sub" style="margin-top:6px">On site ${dur(onsite(d))}</div>`:''}</div>
       <div><label class="lbl" for="f-findings">Findings</label><textarea id="f-findings" class="field" rows="3" placeholder="Describe what you found on site">${esc(d.findings)}</textarea></div>
       <div><label class="lbl" for="f-work">Action taken</label><textarea id="f-work" class="field" rows="4" placeholder="Describe the work done during this visit">${esc(d.work)}</textarea></div>
       <div><label class="lbl" for="f-next">Required next action</label><textarea id="f-next" class="field" rows="2" placeholder="Parts to supply, follow-up needed, or leave blank">${esc(d.nextAction)}</textarea></div>
@@ -630,7 +638,7 @@ const nextId=()=>String(Math.max(0,...Object.keys(visits).map(Number).filter(n=>
 const refFor=id=>'EZR-KOHLER-SRV-'+String(new Date().getFullYear()).slice(2)+'-'+id;
 function dispatchForm(){
   const f=dash.form, val=k=>esc(f[k]??'');
-  const tm=new Date(Date.now()+86400000), defDt=`${tm.getFullYear()}-${pad(tm.getMonth()+1)}-${pad(tm.getDate())}T09:00`;
+  const defDt=dayKey(new Date(Date.now()+86400000).toISOString())+'T09:00';   // tomorrow 09:00 Dubai time
   const sel=(name,opts,def)=>`<select class="field" name="${name}">${opts.map(o=>`<option value="${esc(o)}" ${(f[name]||def)===o?'selected':''}>${esc(o)}${name==='priority'?' ('+SLA_HOURS[o]+'h SLA)':''}</option>`).join('')}</select>`;
   return `<form class="dispatch" id="dispatch">
     <div class="row" style="flex-wrap:wrap"><span style="font-weight:600">Dispatch a new visit</span><span class="sub">Visit #${esc(nextId())} · ${esc(refFor(nextId()))}</span></div>
@@ -645,16 +653,17 @@ function dispatchForm(){
       <label>Visit type${sel('type',['Inspection','Repair','Installation','Maintenance'],'Inspection')}</label>
       <label>Priority${sel('priority',['Normal','High','Urgent'],'Normal')}</label>
       <label class="span2">Reported issue<input class="field" name="issue" required value="${val('issue')}" placeholder="What the customer reported"></label>
-      <label>Scheduled<input class="field" type="datetime-local" name="scheduled" required value="${esc(f.scheduled||defDt)}"></label>
+      <label>Scheduled (Dubai time)<input class="field" type="datetime-local" name="scheduled" required value="${esc(f.scheduled||defDt)}"></label>
       <label>Rate (AED)<input class="field" type="number" name="rate" min="0" step="10" value="${esc(f.rate??260)}"></label>
     </div>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn inl" data-act="toggleform">Cancel</button><button type="submit" class="btn go inl">Dispatch visit</button></div>
   </form>`;
 }
 function toCsv(){
-  const cols=['Visit','Reference','Site','Region','Product','Model','Type','Priority','Issue','Scheduled','Status','SLA','Arrived','Finished','On site (min)','Outcome','Parts','Evidence files','Z Invoice No.','Rate AED','Findings','Action taken','Required next action','Return visit','Technicians','Contact','Signed by'];
-  const q=x=>{ const s=String(x??''); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
-  const rows=dashRows().map(v=>[v.id,v.ref,v.site,v.region,v.product,v.model,v.type,v.priority||'Normal',v.issue,v.scheduled,STATUS[v.status],sla(v).label,v.arrived||'',v.finished||'',onsite(v)==null?'':Math.round(onsite(v)),v.outcome,(v.parts||[]).map(p=>p.name+' x'+p.qty).join('; '),evItems(v).length,v.billingRef,v.rate,v.findings,v.work,v.nextAction,v.returnVisit||'No',v.technician,v.contact,v.signature?(v.signerName||'Signed'):'']);
+  const cols=['Visit','Reference','Site','Region','Product','Model','Type','Priority','Issue','Scheduled (Dubai)','Status','SLA','Arrived (Dubai)','Finished (Dubai)','On site (min)','Outcome','Parts','Evidence files','Z Invoice No.','Rate AED','Findings','Action taken','Required next action','Return visit','Technicians','Contact','Signed by'];
+  const q=x=>{ let s=String(x??''); if(/^[=+\-@\t\r]/.test(s)) s="'"+s;   // stop Excel/Sheets running a field as a formula
+    return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+  const rows=dashRows().map(v=>[v.id,v.ref,v.site,v.region,v.product,v.model,v.type,v.priority||'Normal',v.issue,csvTime(v.scheduled),STATUS[v.status],sla(v).label,csvTime(v.arrived),csvTime(v.finished),onsite(v)==null?'':Math.round(onsite(v)),v.outcome,(v.parts||[]).map(p=>p.name+' x'+p.qty).join('; '),evItems(v).length,v.billingRef,v.rate,v.findings,v.work,v.nextAction,v.returnVisit||'No',v.technician,v.contact,v.signature?(v.signerName||'Signed'):'']);
   return [cols,...rows].map(r=>r.map(q).join(',')).join('\n');
 }
 
@@ -798,6 +807,8 @@ function render(){
   if(tech.screen==='visit') initSig();
 }
 const editing=()=>view==='tech'&&['visit','parts','billing'].includes(tech.screen);
+const dirty=()=>editing()&&!!tech.draft&&JSON.stringify(tech.draft)!==tech.base;
+window.addEventListener('beforeunload',e=>{ if(dirty()){ e.preventDefault(); e.returnValue=''; } });
 // live updates never rebuild a screen the viewer is typing in; the next action renders them
 function safeRender(){ const a=document.activeElement; if(editing()||(a&&$app.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))||(view==='dash'&&dash.showForm)){ header(); return; } render(); }
 function setView(x){ view=x; try{ history.replaceState(null,'','#'+x); }catch(e){} try{ localStorage.setItem('zi-view',x); }catch(e){} render(); window.scrollTo(0,0); }
@@ -842,6 +853,7 @@ $app.addEventListener('input',e=>{
 $app.addEventListener('change',async e=>{
   const t=e.target; dispatchField(t);
   if(t.id==='s-month'){ pui.month=t.value; render(); return; }
+  if(t.dataset.time&&tech.draft){ const k=t.dataset.time, cur=tech.draft[k]; if(cur&&/^\d{2}:\d{2}/.test(t.value)){ tech.draft[k]=fromDxb(dayKey(cur),t.value.slice(0,5)).toISOString(); render(); } return; }
   if(t.id!=='f-evidence') return;
   const files=[...t.files]; if(!files.length) return;
   const draftRef=tech.draft; tech.uploading=files.length; render();
@@ -870,7 +882,7 @@ $app.addEventListener('submit',async e=>{
     render(); document.getElementById('f-part').focus(); return; }
   if(e.target.id==='dispatch'){
     const fd=new FormData(e.target), g=k=>(fd.get(k)||'').toString().trim();
-    const id=nextId(), sched=new Date(g('scheduled'));
+    const id=nextId(), [sd,st]=g('scheduled').split('T'), sched=sd&&st?fromDxb(sd,st.slice(0,5)):new Date(NaN);
     if(isNaN(sched)){ toast('Pick a valid date and time for the visit.'); return; }
     const v={id,ref:refFor(id),site:g('site'),region:g('region')||'Dubai',contact:g('contact'),category:g('category'),address:g('address'),technician:'',nextAction:'',returnVisit:'No',product:g('product'),model:g('model')||'—',type:g('type')||'Inspection',priority:g('priority')||'Normal',issue:g('issue'),scheduled:sched.toISOString(),rate:Number(g('rate'))||0,
       status:'new',prepared:false,contactedAt:null,arrived:null,finished:null,findings:'',work:'',outcome:'',parts:[],evidence:[],billingRef:'',history:[hist('new')]};
@@ -897,12 +909,13 @@ $app.addEventListener('click',async e=>{
   if(ds.delstock){ if(pui.del!==ds.delstock){ pui.del=ds.delstock; render(); return; } pui.del=null; await delDoc('stock',ds.delstock,stock); toast('Count deleted'); return; }
   if(ds.ttab){ tech.tab=ds.ttab; tech.limit=25; render(); return; }
   if(ds.open){ Object.assign(tech,{screen:'hub',id:ds.open,draft:null,showCall:false}); render(); window.scrollTo(0,0); return; }
-  if(ds.nav){ Object.assign(tech,{screen:ds.nav,draft:null,showCall:false,uploading:0}); render(); window.scrollTo(0,0); return; }
+  if(ds.nav){ if(dirty()&&!tech.leave){ tech.leave=true; toast('You have unsaved changes. Tap back again to discard them.'); return; }
+    Object.assign(tech,{screen:ds.nav,draft:null,base:'',leave:false,showCall:false,uploading:0}); render(); window.scrollTo(0,0); return; }
   if(ds.step){
     if(ds.step==='prepare'){ const n=clone(v); n.prepared=!n.prepared; n.contactedAt=n.prepared?new Date().toISOString():null; await save(n); toast(n.prepared?'Marked as contacted':'Prepare step reopened'); return; }
-    tech.screen=ds.step; tech.draft=clone(v); tech.draft.parts=tech.draft.parts||[]; tech.draft.evidence=evItems(tech.draft); if(!tech.draft.technician&&me.name) tech.draft.technician=me.name; render(); window.scrollTo(0,0); return;
+    tech.screen=ds.step; tech.draft=clone(v); tech.draft.parts=tech.draft.parts||[]; tech.draft.evidence=evItems(tech.draft); if(!tech.draft.technician&&me.name) tech.draft.technician=me.name; tech.base=JSON.stringify(tech.draft); tech.leave=false; render(); window.scrollTo(0,0); return;
   }
-  if(ds.stamp){ tech.draft[ds.stamp]=tech.draft[ds.stamp]?null:new Date().toISOString(); render(); return; }
+  if(ds.stamp){ const k=ds.stamp; tech.draft[k]=tech.draft[k]?null:new Date().toISOString(); if(k==='arrived'&&!tech.draft.arrived) tech.draft.finished=null; render(); return; }
   if(ds.ret){ tech.draft.returnVisit=ds.ret; render(); return; }
   if(ds.outcome){ tech.draft.outcome=tech.draft.outcome===ds.outcome?'':ds.outcome; render(); return; }
   if(ds.rmev){ tech.draft.evidence.splice(+ds.rmev,1); render(); return; }
@@ -913,7 +926,7 @@ $app.addEventListener('click',async e=>{
   if(ds.dstat){ dash.status=ds.dstat; dash.limit=50; render(); return; }
   if(ds.dsort){ if(dash.sort===ds.dsort) dash.dir=dash.dir==='asc'?'desc':'asc'; else { dash.sort=ds.dsort; dash.dir='asc'; } document.getElementById('d-table').innerHTML=dashTable(); return; }
   if(ds.decide){
-    const ov=visits[office.id]; const note=office.note.trim();
+    const ov=visits[office.id]; if(!ov) return; const note=office.note.trim();
     if(ds.decide!=='completed'&&!note){ document.getElementById('o-err').textContent='Add a review note so the technician knows why.'; document.getElementById('o-note').focus(); return; }
     const n=clone(ov);
     if(office.edit&&office.edit.id===ov.id){ n.billingRef=office.edit.inv.trim(); n.internalNotes=office.edit.int.trim(); }
@@ -931,11 +944,13 @@ $app.addEventListener('click',async e=>{
   if(act==='copy'){ const el=document.getElementById('phone-num'); try{ await navigator.clipboard.writeText(el.textContent); toast('Number copied'); }catch(err){ const r=document.createRange(); r.selectNodeContents(el); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Number selected. Copy it from here.'); } return; }
   if(act==='clearsig'){ tech.draft.signature=null; render(); return; }
   if(act==='savevisit'||act==='saveparts'||act==='savebilling'){
-    const d=tech.draft, n=clone(visits[d.id]);
+    const d=tech.draft; if(!visits[d.id]){ toast('This visit no longer exists.'); return; }
+    if(act==='savevisit'&&d.arrived&&d.finished&&new Date(d.finished)<new Date(d.arrived)){ toast('Finished time is before arrival. Correct the times first.'); return; }
+    const n=clone(visits[d.id]);
     if(act==='savevisit') Object.assign(n,{arrived:d.arrived||null,finished:d.finished||null,findings:d.findings||'',work:d.work||'',outcome:d.outcome||'',evidence:d.evidence,signature:d.signature||null,signerName:(d.signerName||'').trim(),technician:(d.technician||'').trim(),nextAction:(d.nextAction||'').trim(),returnVisit:d.returnVisit||'No'});
     if(act==='saveparts') n.parts=d.parts;
     if(act==='savebilling') n.billingRef=d.billingRef||'';
-    tech.screen='hub'; tech.draft=null; await save(n); toast('Saved'); window.scrollTo(0,0); return;
+    tech.screen='hub'; tech.draft=null; tech.base=''; tech.leave=false; await save(n); toast('Saved'); window.scrollTo(0,0); return;
   }
   if(act==='submit'){ if(!canSubmit(v)) return; const n=clone(v); n.status='review'; n.history=[...(n.history||[]),hist('review')]; await save(n); toast('Submitted for review'); window.scrollTo(0,0); return; }
   if(act==='reopen'){ const n=clone(visits[office.id]); n.status='review'; n.history=[...(n.history||[]),hist('review','Reopened by the office')]; await save(n); toast('#'+n.id+' is back in the review queue'); return; }
@@ -972,7 +987,7 @@ $app.addEventListener('focusout',()=>tipEl.hidden=true);
 render();
 
 function demoData(){ // only used when the shared store is unavailable; the header labels this as demo mode
-  const t=(d,h,m)=>new Date(2026,10,d,h,m).toISOString();
+  const t=(d,h,m)=>new Date(Date.UTC(2026,10,d,h-4,m)).toISOString();   // Dubai wall-clock times
   const base=(id,o)=>Object.assign({id,ref:'EZR-KOHLER-SRV-26-'+id,region:'Dubai',rate:260,type:'Inspection',priority:'Normal',product:'Shower Toilet',model:'K-76395-0',prepared:false,contactedAt:null,arrived:null,finished:null,findings:'',work:'',outcome:'',parts:[],evidence:[],billingRef:'',history:[]},o,{status:(o.history&&o.history.length?o.history[o.history.length-1].status:'new')});
   const list=[
     base('0218',{site:'Dubai Mall',scheduled:t(21,7,30),priority:'High',issue:'Inspection & Parts Installation',prepared:true,contactedAt:t(21,8,10),history:[{status:'new',at:t(20,9,0)}]}),
@@ -980,7 +995,7 @@ function demoData(){ // only used when the shared store is unavailable; the head
     base('0216',{site:'Atlantis The Palm',product:'Wall-hung WC',model:'K-4026-0',scheduled:t(20,13,0),issue:'Leak at flush valve',prepared:true,contactedAt:t(20,11,40),arrived:t(20,13,6),finished:t(20,14,20),work:'Replaced flush valve seal',outcome:'Resolved',parts:[{name:'Flush valve seal',qty:1}],evidence:['valve-before.jpg','valve-after.jpg'],history:[{status:'new',at:t(19,9,0)},{status:'review',at:t(20,14,35)}]}),
     base('0213',{site:'Burj Khalifa Residences',priority:'Urgent',scheduled:t(19,9,0),issue:'Seat heater fault',prepared:true,contactedAt:t(19,8,0),arrived:t(19,9,2),finished:t(19,10,15),work:'Reset controller, replaced heater fuse',outcome:'Resolved',parts:[{name:'Heater fuse 2A',qty:1}],evidence:['controller.jpg'],history:[{status:'new',at:t(19,6,0)},{status:'review',at:t(19,10,30)}]}),
     base('0211',{site:'Yas Mall',region:'Abu Dhabi',product:'Basin Mixer',model:'K-99481',scheduled:t(18,11,0),type:'Installation',issue:'New unit installation',prepared:true,contactedAt:t(18,9,30),arrived:t(18,11,5),finished:t(18,12,10),work:'Installed and pressure-tested mixer',outcome:'Resolved',parts:[{name:'Basin mixer K-99481',qty:1}],evidence:['install.jpg','handover.pdf'],billingRef:'INV-26-1131',history:[{status:'new',at:t(17,9,0)},{status:'review',at:t(18,12,30)}]}),
-    base('0215',{site:'City Walk',scheduled:t(19,15,0),issue:'Noise during flush cycle',prepared:true,contactedAt:t(19,14,0),arrived:t(19,15,10),finished:t(19,15,50),work:'Inspected pump',outcome:'Revisit',history:[{status:'new',at:t(18,9,0)},{status:'review',at:t(19,16,0)},{status:'recheck',at:t(20,9,15),note:'Add a photo of the pump label and the part number you need.'}]}),
+    base('0215',{site:'City Walk',scheduled:t(19,15,0),issue:'Noise during flush cycle',prepared:true,contactedAt:t(19,14,0),arrived:t(19,15,10),finished:t(19,15,50),work:'Inspected pump',outcome:'Further Action Required',history:[{status:'new',at:t(18,9,0)},{status:'review',at:t(19,16,0)},{status:'recheck',at:t(20,9,15),note:'Add a photo of the pump label and the part number you need.'}]}),
     base('0212',{site:'Dubai Marina Mall',product:'Smart Toilet',model:'K-5401-0',scheduled:t(18,16,0),issue:'Remote not pairing',prepared:true,contactedAt:t(18,15,0),arrived:t(18,16,4),finished:t(18,16,40),work:'Re-paired remote',outcome:'Resolved',history:[{status:'new',at:t(17,12,0)},{status:'review',at:t(18,17,0)},{status:'recheck',at:t(19,10,0),note:'Finished time is missing a sign-off photo.'}]}),
     base('0209',{site:'Dubai Festival City',product:'Kitchen Faucet',model:'K-596-CP',scheduled:t(16,10,0),type:'Repair',issue:'Pull-down hose leaking',prepared:true,contactedAt:t(16,8,0),arrived:t(16,10,12),finished:t(16,11,0),work:'Replaced hose assembly',outcome:'Resolved',parts:[{name:'Pull-down hose',qty:1}],billingRef:'INV-26-1120',history:[{status:'new',at:t(15,9,0)},{status:'review',at:t(16,11,20)},{status:'completed',at:t(17,9,0)}]}),
   ];
